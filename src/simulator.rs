@@ -1054,15 +1054,20 @@ mod tests {
         assert_eq!(file_mode, Ok(0o600));
     }
 
-    #[test]
-    fn receives_uploads_from_the_client() {
+    struct UploadOutcome {
+        saved: std::io::Result<Vec<u8>>,
+        logged: Vec<Notice>,
+        status: String,
+    }
+
+    fn upload_to_the_simulator(
+        content: &[u8],
+        declared_length: Option<u32>,
+        folder_name: &str,
+    ) -> UploadOutcome {
         use crate::files::Files;
 
-        let content: Vec<u8> = (0..3000u16)
-            .map(|i| u8::try_from(i % 241).unwrap())
-            .collect();
-        let folder =
-            std::env::temp_dir().join(format!("iec104-workbench-uploads-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("{folder_name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
@@ -1086,7 +1091,7 @@ mod tests {
         };
         let mut files = Files::default();
         let mut step = 0;
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
         while Instant::now() < deadline && step < 2 {
             let Ok(notice) = rx.recv_timeout(Duration::from_millis(100)) else {
                 continue;
@@ -1096,7 +1101,24 @@ mod tests {
                     state: State::Started,
                     ..
                 }) if step == 0 => {
-                    driver.send(files.upload(&ctx, 40000, 5, content.clone()).unwrap());
+                    let mut file_ready = files.upload(&ctx, 40000, 5, content.to_vec()).unwrap();
+                    if let Some(length) = declared_length {
+                        let lof_at: usize = [
+                            2,
+                            usize::from(settings.cot_octets),
+                            usize::from(settings.ca_octets),
+                            usize::from(settings.ioa_octets),
+                            2,
+                        ]
+                        .into_iter()
+                        .sum();
+                        assert_eq!(file_ready[0], 120, "F_FR_NA_1");
+                        let lof = &mut file_ready[lof_at..][..3];
+                        let actual = u32::try_from(content.len()).unwrap().to_le_bytes();
+                        assert_eq!(lof, &actual[..3]);
+                        lof.copy_from_slice(&length.to_le_bytes()[..3]);
+                    }
+                    driver.send(file_ready);
                     step = 1;
                 }
                 NoticeKind::Event(Event::Asdu { asdu, .. }) => {
@@ -1115,9 +1137,40 @@ mod tests {
         simulator.shutdown();
         let saved = std::fs::read(folder.join("upload-40000-5.bin"));
         let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(saved.unwrap(), content, "{}", files.status);
-        assert!(logged.iter().any(
+        UploadOutcome {
+            saved,
+            logged,
+            status: files.status,
+        }
+    }
+
+    fn test_content() -> Vec<u8> {
+        (0..3000u16)
+            .map(|i| u8::try_from(i % 241).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn receives_uploads_from_the_client() {
+        let content = test_content();
+        let outcome = upload_to_the_simulator(&content, None, "iec104-workbench-uploads");
+        assert_eq!(outcome.saved.unwrap(), content, "{}", outcome.status);
+        assert!(outcome.logged.iter().any(
             |n| matches!(&n.kind, NoticeKind::Log(line) if line.starts_with("upload IOA 40000 name 5: 3000 octets"))
+        ));
+    }
+
+    #[test]
+    fn refuses_an_upload_longer_than_its_file_ready_declared() {
+        let outcome =
+            upload_to_the_simulator(&test_content(), Some(1000), "iec104-workbench-overrun");
+        assert!(
+            outcome.saved.is_err(),
+            "the simulator saved an upload past its declared length: {}",
+            outcome.status
+        );
+        assert!(!outcome.logged.iter().any(
+            |n| matches!(&n.kind, NoticeKind::Log(line) if line.starts_with("upload IOA 40000"))
         ));
     }
 

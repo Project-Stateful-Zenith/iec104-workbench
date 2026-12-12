@@ -66,6 +66,14 @@ fn failure_text(failure: &Failure) -> String {
         Failure::FileRejected { afq } => {
             format!("the station rejected the file (AFQ error {})", afq.error)
         }
+        Failure::FileTooLong { lof, received } => format!(
+            "the station sent {received} octets of a file it said was {} long",
+            lof.value
+        ),
+        Failure::SectionTooLong { nos, lof, received } => format!(
+            "the station sent {received} octets of section {} it said was {} long",
+            nos.value, lof.value
+        ),
     }
 }
 
@@ -323,6 +331,66 @@ mod tests {
             })
             .collect();
         assert_eq!(saved, expected, "{}", files.status);
+    }
+
+    fn download_with_lengths(file_lof: u32, section_lof: u32, sent: &[u8]) -> (Files, bool) {
+        let path = std::env::temp_dir().join(format!(
+            "iec104-workbench-overlong-{file_lof}-{section_lof}-{}.bin",
+            std::process::id()
+        ));
+        let mut files = Files::default();
+        files.download(&CTX, 0, 1, path.clone()).unwrap();
+        let (ioa, nof, nos) = (0, Nof { value: 1 }, Nos { value: 1 });
+        for frame in [
+            Frame::FileReady {
+                ioa,
+                nof,
+                lof: Lof { value: file_lof },
+                frq: Frq::default(),
+            },
+            Frame::SectionReady {
+                ioa,
+                nof,
+                nos,
+                lof: Lof { value: section_lof },
+                srq: Srq::default(),
+            },
+            Frame::Segment {
+                ioa,
+                segment: Segment {
+                    nof,
+                    nos,
+                    los: Los {
+                        value: u8::try_from(sent.len()).unwrap(),
+                    },
+                    payload: sent.to_vec(),
+                },
+            },
+        ] {
+            files.on_asdu(&station(&frame));
+        }
+        let saved = path.exists();
+        let _ = std::fs::remove_file(&path);
+        (files, saved)
+    }
+
+    #[test]
+    fn stops_a_download_longer_than_the_station_declared() {
+        let (files, saved) = download_with_lengths(3, 3, &[1, 2, 3, 4, 5]);
+        assert!(!saved);
+        assert!(!files.busy());
+        assert_eq!(
+            files.status,
+            "download failed: the station sent 5 octets of section 1 it said was 3 long"
+        );
+
+        let (files, saved) = download_with_lengths(3, 5, &[1, 2, 3, 4, 5]);
+        assert!(!saved);
+        assert!(!files.busy());
+        assert_eq!(
+            files.status,
+            "download failed: the station sent 5 octets of a file it said was 3 long"
+        );
     }
 
     #[test]

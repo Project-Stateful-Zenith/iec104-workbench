@@ -17,7 +17,9 @@ follow [Semantic Versioning](https://semver.org/).
   the release's files could have a binary installed. Releases are signed after
   the Release workflow, outside GitHub; the README shows how to check one by
   hand. Workbench 1.1.1 and earlier do not check the signature.
-
+- Built on zenith-iec104 0.38. Files → Download now stops a download whose
+  station sends more than the file or a section was said to hold, and says
+  how much it sent against what it declared.
 - Security: the Release workflow builds with a read-only token, and only a
   separate publish job may write the release: it takes the binaries the build
   jobs produced, computes `SHA256SUMS` from them and creates the release with
@@ -64,8 +66,12 @@ follow [Semantic Versioning](https://semver.org/).
   stops saving uploads once 256 MiB were saved since Start, each upload
   counting as at least 4 KiB, so one run saves at most 65,536 files. A failed
   save does not count and leaves no partial file. The limit starts again
-  with every Start. The upload is still received in memory first by
-  zenith-iec104, which does not yet bound it.
+  with every Start.
+- Security: the simulator, through zenith-iec104 0.38, holds no more of an
+  upload in memory than its file ready and section ready declared, and takes
+  at most four uploads at once. A client that kept sending segments past the
+  declared length made it hold as much as it sent, and the whole upload was
+  saved.
 
 ## [1.1.1] - 2026-11-14
 
