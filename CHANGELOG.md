@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Changed
 
 - Security: About → Install refuses a release unless its `SHA256SUMS` carries
@@ -291,7 +293,8 @@ The first release.
 - TOML profiles; the last settings are remembered.
 - Prebuilt binaries for Windows, macOS and Linux.
 
-[Unreleased]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v0.6.0...v1.0.0
