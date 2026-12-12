@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: the Points table keeps at most 100,000 points. A station sending
+  values for ever new addresses grew it without limit until the workbench ran
+  out of memory. Values for known points still update; values for further
+  addresses are counted and the Points view says so until Points → Clear.
+  A `run` script logs one warning when the table is full, and `point()`
+  returns `()` for the addresses left out.
+
 ## [1.1.1] - 2026-11-14
 
 ### Changed
