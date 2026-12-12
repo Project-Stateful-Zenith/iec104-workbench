@@ -176,11 +176,14 @@ ask: profiles, recordings, exports and downloaded files go where you pick
 in the save dialog, and `run` writes only the `--log` and `--record` files
 you name. In simulator mode with Accept uploads on, files a client uploads
 are saved to the upload folder, by default `uploads` next to `app.ron`
-(created readable by you only). Settings saved by 1.1.1 or earlier keep
+(created readable by you only), or `iec104-workbench-uploads` in the
+system temp directory when the system names no data directory for
+`app.ron`. Settings saved by 1.1.1 or earlier keep
 the folder they had, the system temp directory unless you changed it;
 change it in the simulator view. A file is saved as
-`upload-<IOA>-<name>.bin`, or `upload-<IOA>-<name>-2.bin` and so on when
-that name is taken; an existing file is never overwritten. The simulator
+`upload-<IOA>-<name>.bin`, or `upload-<IOA>-<name>-2.bin` and so on up to
+`-1000` when that name is taken; an existing file is never overwritten, and
+a further upload with that address and name is refused. The simulator
 refuses an upload longer than 16,777,215 octets (the most a file length
 can declare) and further uploads once 256 MiB were saved since Start,
 each upload counting as at least 4 KiB, so at most 65,536 files. While an

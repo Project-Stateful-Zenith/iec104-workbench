@@ -58,12 +58,15 @@ follow [Semantic Versioning](https://semver.org/).
 - Security: the simulator saves uploads to a new file, readable by the user
   only, and never through an existing file or link at that name: a second
   upload with the same address and name is saved as `upload-<IOA>-<name>-2.bin`
-  instead of overwriting the first. Another local user could plant a link at
+  instead of overwriting the first, up to `-1000`; a further upload with that
+  address and name is refused. Another local user could plant a link at
   `upload-<IOA>-<name>.bin` in the shared temp directory and have an upload
   written over a file of the user's.
 - Security: the simulator's upload folder defaults to `uploads` next to
   `app.ron` instead of the shared temp directory. Settings saved earlier keep
-  their folder; uploads there are written as above.
+  their folder; uploads there are written as above. Where the system names
+  no data directory for `app.ron`, the default is still
+  `iec104-workbench-uploads` in the temp directory.
 - Security: the simulator refuses an upload longer than 16,777,215 octets and
   stops saving uploads once 256 MiB were saved since Start, each upload
   counting as at least 4 KiB, so one run saves at most 65,536 files. A failed
