@@ -1,8 +1,9 @@
-use std::io;
+use std::io::{self, Write as _};
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::mpsc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -188,12 +189,32 @@ pub fn value_text(value: &Value) -> String {
     }
 }
 
+const MAX_UPLOAD_OCTETS: usize = 0xFF_FFFF;
+const MAX_UPLOADED_OCTETS_PER_RUN: u64 = 256 * 1024 * 1024;
+const MIN_OCTETS_COUNTED_PER_UPLOAD: u64 = 4096;
+const MAX_UPLOAD_NAMES: u32 = 1000;
+
+#[derive(Clone, Copy)]
+struct UploadLimits {
+    file: usize,
+    run: u64,
+    counted_per_upload_at_least: u64,
+}
+
+const UPLOAD_LIMITS: UploadLimits = UploadLimits {
+    file: MAX_UPLOAD_OCTETS,
+    run: MAX_UPLOADED_OCTETS_PER_RUN,
+    counted_per_upload_at_least: MIN_OCTETS_COUNTED_PER_UPLOAD,
+};
+
 struct Station {
     server: Arc<OnceLock<Server>>,
     notices: mpsc::Sender<Notice>,
     wake: Wake,
     echo: bool,
-    upload_folder: std::path::PathBuf,
+    upload_folder: PathBuf,
+    upload_limits: UploadLimits,
+    uploaded: Mutex<u64>,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -203,6 +224,87 @@ impl Station {
         let _ = self.notices.send(Notice::now(NoticeKind::Log(line)));
         (self.wake)();
     }
+
+    fn save_upload(&self, ioa: u32, nof: u16, content: &[u8]) -> Result<PathBuf, String> {
+        let limits = self.upload_limits;
+        if content.len() > limits.file {
+            return Err(format!(
+                "{} octets refused: a file holds at most {} octets",
+                content.len(),
+                limits.file
+            ));
+        }
+        let counted = u64::try_from(content.len())
+            .map_err(|e| e.to_string())?
+            .max(limits.counted_per_upload_at_least);
+        {
+            let mut uploaded = self
+                .uploaded
+                .lock()
+                .map_err(|_| "the upload count is unusable".to_string())?;
+            *uploaded = uploaded
+                .checked_add(counted)
+                .filter(|total| *total <= limits.run)
+                .ok_or_else(|| {
+                    format!(
+                        "{} octets refused: uploads since Start would pass {} octets",
+                        content.len(),
+                        limits.run
+                    )
+                })?;
+        }
+        let saved = write_upload(&self.upload_folder, ioa, nof, content);
+        if saved.is_err()
+            && let Ok(mut uploaded) = self.uploaded.lock()
+        {
+            *uploaded = uploaded.saturating_sub(counted);
+        }
+        saved
+    }
+}
+
+fn write_upload(folder: &Path, ioa: u32, nof: u16, content: &[u8]) -> Result<PathBuf, String> {
+    create_private_folder(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let (path, mut file) = new_upload_file(folder, ioa, nof)?;
+    if let Err(e) = file.write_all(content) {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(format!("{}: {e}", path.display()));
+    }
+    Ok(path)
+}
+
+fn create_private_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
+}
+
+fn new_upload_file(folder: &Path, ioa: u32, nof: u16) -> Result<(PathBuf, std::fs::File), String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    for copy in 1..=MAX_UPLOAD_NAMES {
+        let name = if copy == 1 {
+            format!("upload-{ioa}-{nof}.bin")
+        } else {
+            format!("upload-{ioa}-{nof}-{copy}.bin")
+        };
+        let path = folder.join(name);
+        match options.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+    }
+    Err(format!(
+        "{}: upload-{ioa}-{nof}.bin and {} further copies exist",
+        folder.display(),
+        MAX_UPLOAD_NAMES.saturating_sub(1)
+    ))
 }
 
 impl Application for Station {
@@ -244,21 +346,14 @@ impl Application for Station {
     }
 
     fn received_file(&self, ioa: u32, nof: Nof, content: Vec<u8>) {
-        let path = self
-            .upload_folder
-            .join(format!("upload-{ioa}-{}.bin", nof.value));
-        let line = match std::fs::write(&path, &content) {
-            Ok(()) => format!(
+        let line = match self.save_upload(ioa, nof.value, &content) {
+            Ok(path) => format!(
                 "upload IOA {ioa} name {}: {} octets saved to {}",
                 nof.value,
                 content.len(),
                 path.display()
             ),
-            Err(e) => format!(
-                "upload IOA {ioa} name {}: {}: {e}",
-                nof.value,
-                path.display()
-            ),
+            Err(e) => format!("upload IOA {ioa} name {}: {e}", nof.value),
         };
         self.log(line);
     }
@@ -349,6 +444,8 @@ impl Simulator {
             wake: Arc::clone(&wake),
             echo: settings.echo,
             upload_folder: settings.upload_folder.clone().into(),
+            upload_limits: UPLOAD_LIMITS,
+            uploaded: Mutex::new(0),
         };
         let address = settings.address();
         let (server, listener) = runtime.block_on(async {
@@ -794,6 +891,167 @@ mod tests {
         let _ = std::fs::remove_file(&source);
         let _ = std::fs::remove_file(&target);
         assert_eq!(fetched, content, "{}", files.status);
+    }
+
+    fn upload_station(folder: &Path, upload_limits: UploadLimits) -> Station {
+        let (notices, _) = mpsc::channel();
+        Station {
+            server: Arc::new(OnceLock::new()),
+            notices,
+            wake: Arc::new(|| {}),
+            echo: false,
+            upload_folder: folder.to_path_buf(),
+            upload_limits,
+            uploaded: Mutex::new(0),
+        }
+    }
+
+    fn fresh_folder(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("iec104-workbench-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder
+    }
+
+    #[test]
+    fn refuses_an_upload_longer_than_a_file_can_be() {
+        let folder = fresh_folder("upload-too-long");
+        let station = upload_station(&folder, UPLOAD_LIMITS);
+        let too_long = station.save_upload(1, 1, &vec![0; MAX_UPLOAD_OCTETS + 1]);
+        let written = std::fs::read_dir(&folder).map_or(0, Iterator::count);
+        let fits = station.save_upload(1, 2, &[7; 3000]);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            too_long
+                .unwrap_err()
+                .starts_with("16777216 octets refused: a file holds at most 16777215")
+        );
+        assert_eq!(written, 0);
+        assert_eq!(fits.unwrap(), folder.join("upload-1-2.bin"));
+    }
+
+    #[test]
+    fn refuses_uploads_past_the_quota_of_a_run() {
+        let folder = fresh_folder("upload-quota");
+        let station = upload_station(
+            &folder,
+            UploadLimits {
+                file: 100,
+                run: 150,
+                counted_per_upload_at_least: 1,
+            },
+        );
+        let first = station.save_upload(1, 1, &[1; 100]);
+        let second = station.save_upload(1, 2, &[2; 100]);
+        let third = station.save_upload(1, 3, &[3; 50]);
+        let written = std::fs::read_dir(&folder).map_or(0, Iterator::count);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(first.is_ok(), "{first:?}");
+        assert!(
+            second
+                .unwrap_err()
+                .starts_with("100 octets refused: uploads since Start would pass 150")
+        );
+        assert!(third.is_ok(), "{third:?}");
+        assert_eq!(written, 2);
+    }
+
+    #[test]
+    fn counts_empty_uploads_at_the_minimum_so_their_number_is_bounded() {
+        let folder = fresh_folder("upload-empty");
+        let station = upload_station(
+            &folder,
+            UploadLimits {
+                file: 100,
+                run: 300,
+                counted_per_upload_at_least: 100,
+            },
+        );
+        let saved: Vec<_> = (1..=4)
+            .map(|nof| station.save_upload(1, nof, &[]))
+            .collect();
+        let written = std::fs::read_dir(&folder).map_or(0, Iterator::count);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(saved[..3].iter().all(Result::is_ok), "{saved:?}");
+        assert_eq!(
+            saved[3].as_deref().unwrap_err(),
+            "0 octets refused: uploads since Start would pass 300 octets"
+        );
+        assert_eq!(written, 3);
+    }
+
+    #[test]
+    fn gives_the_quota_back_when_a_save_fails() {
+        let parent = fresh_folder("upload-refund");
+        std::fs::create_dir_all(&parent).unwrap();
+        let folder = parent.join("uploads");
+        std::fs::write(&folder, b"a file where the folder should be").unwrap();
+        let station = upload_station(
+            &folder,
+            UploadLimits {
+                file: 100,
+                run: 150,
+                counted_per_upload_at_least: 1,
+            },
+        );
+        let failed = station.save_upload(1, 1, &[1; 100]);
+        std::fs::remove_file(&folder).unwrap();
+        let after = station.save_upload(1, 1, &[1; 100]);
+        let _ = std::fs::remove_dir_all(&parent);
+        assert!(failed.is_err(), "{failed:?}");
+        assert_eq!(after.unwrap(), folder.join("upload-1-1.bin"));
+    }
+
+    #[test]
+    fn keeps_an_earlier_upload_with_the_same_address_and_name() {
+        let folder = fresh_folder("upload-twice");
+        let station = upload_station(&folder, UPLOAD_LIMITS);
+        let first = station.save_upload(9, 4, b"first").unwrap();
+        let second = station.save_upload(9, 4, b"second").unwrap();
+        let contents = (std::fs::read(&first), std::fs::read(&second));
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(first, folder.join("upload-9-4.bin"));
+        assert_eq!(second, folder.join("upload-9-4-2.bin"));
+        assert_eq!(contents.0.unwrap(), b"first");
+        assert_eq!(contents.1.unwrap(), b"second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_follow_a_link_planted_at_the_upload_name() {
+        let folder = fresh_folder("upload-link");
+        std::fs::create_dir_all(&folder).unwrap();
+        let victim = folder.join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        std::os::unix::fs::symlink(&victim, folder.join("upload-1-1.bin")).unwrap();
+        let station = upload_station(&folder, UPLOAD_LIMITS);
+        let saved = station.save_upload(1, 1, b"uploaded");
+        let victim_after = std::fs::read(&victim);
+        let saved_content = saved.as_ref().map(std::fs::read);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(victim_after.unwrap(), b"keep");
+        assert_eq!(
+            saved.as_deref().ok(),
+            Some(folder.join("upload-1-1-2.bin").as_path())
+        );
+        assert_eq!(saved_content.unwrap().unwrap(), b"uploaded");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_the_upload_folder_and_files_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = fresh_folder("upload-private");
+        let folder = parent.join("uploads");
+        let station = upload_station(&folder, UPLOAD_LIMITS);
+        let saved = station.save_upload(1, 1, b"data");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let folder_mode = mode(&folder);
+        let file_mode = saved.as_deref().map(mode);
+        let _ = std::fs::remove_dir_all(&parent);
+        assert_eq!(folder_mode, 0o700);
+        assert_eq!(file_mode, Ok(0o600));
     }
 
     #[test]

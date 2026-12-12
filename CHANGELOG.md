@@ -19,6 +19,44 @@ follow [Semantic Versioning](https://semver.org/).
   exactly the four expected binaries arrived. Push the tag without creating
   its release first: the publish job refuses to change an existing release.
 
+### Fixed
+
+- Security: dependencies updated past their published advisories: tokio
+  1.54.2 (RUSTSEC-2026-0384), serde_json 1.0.157 (RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, RUSTSEC-2026-0659), url 2.5.9 (RUSTSEC-2026-0592),
+  cookie 0.18.4 (RUSTSEC-2026-0594) and rustix 1.1.6 (RUSTSEC-2026-0486).
+  The yanked serde 1.0.229, pin-project-lite 0.2.17, owned_ttf_parser 0.25.1
+  and clipboard-win 5.4.1 are replaced too, with ab_glyph 0.2.33 to build on
+  the new owned_ttf_parser. chrono and ttf-parser remain marked unmaintained
+  (RUSTSEC-2026-0543, RUSTSEC-2026-0192); no fixed release exists for either.
+- Security: the Points table keeps at most 100,000 points. A station sending
+  values for ever new addresses grew it without limit until the workbench ran
+  out of memory. Values for known points still update; values for further
+  addresses are counted and the Points view says so until Points → Clear.
+  A `run` script logs one warning when the table is full, and `point()`
+  returns `()` for the addresses left out.
+- Security: About → Install stages the checked binary in a new private folder
+  with a random name, removed afterwards, instead of
+  `<temp>/iec104-workbench-<tag>-<target>`.
+  Another local user who created that path first, as a file or a link, could
+  swap the binary between the SHA-256 check and the replacement, or have the
+  download written over another file of the user's that they chose.
+- Security: the simulator saves uploads to a new file, readable by the user
+  only, and never through an existing file or link at that name: a second
+  upload with the same address and name is saved as `upload-<IOA>-<name>-2.bin`
+  instead of overwriting the first. Another local user could plant a link at
+  `upload-<IOA>-<name>.bin` in the shared temp directory and have an upload
+  written over a file of the user's.
+- Security: the simulator's upload folder defaults to `uploads` next to
+  `app.ron` instead of the shared temp directory. Settings saved earlier keep
+  their folder; uploads there are written as above.
+- Security: the simulator refuses an upload longer than 16,777,215 octets and
+  stops saving uploads once 256 MiB were saved since Start, each upload
+  counting as at least 4 KiB, so one run saves at most 65,536 files. A failed
+  save does not count and leaves no partial file. The limit starts again
+  with every Start. The upload is still received in memory first by
+  zenith-iec104, which does not yet bound it.
+
 ## [1.1.1] - 2026-11-14
 
 ### Changed

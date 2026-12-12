@@ -1268,6 +1268,17 @@ impl App {
         } else {
             f32::INFINITY
         };
+        if self.points.ignored_at_new_addresses > 0 {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "Table full ({} points): further addresses ignored, {} value(s) so far. \
+                     Points → Clear starts a new table.",
+                    points::MAX_POINTS,
+                    self.points.ignored_at_new_addresses
+                ),
+            );
+        }
         self.points_table(ui, height);
         if charted {
             ui.separator();
