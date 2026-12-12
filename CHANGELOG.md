@@ -8,6 +8,20 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Security: dependencies updated past their published advisories: tokio
+  1.54.2 (RUSTSEC-2026-0384), serde_json 1.0.157 (RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, RUSTSEC-2026-0659), url 2.5.9 (RUSTSEC-2026-0592),
+  cookie 0.18.4 (RUSTSEC-2026-0594) and rustix 1.1.6 (RUSTSEC-2026-0486).
+  The yanked serde 1.0.229, pin-project-lite 0.2.17, owned_ttf_parser 0.25.1
+  and clipboard-win 5.4.1 are replaced too, with ab_glyph 0.2.33 to build on
+  the new owned_ttf_parser. chrono and ttf-parser remain marked unmaintained
+  (RUSTSEC-2026-0543, RUSTSEC-2026-0192); no fixed release exists for either.
+- Security: the Points table keeps at most 100,000 points. A station sending
+  values for ever new addresses grew it without limit until the workbench ran
+  out of memory. Values for known points still update; values for further
+  addresses are counted and the Points view says so until Points → Clear.
+  A `run` script logs one warning when the table is full, and `point()`
+  returns `()` for the addresses left out.
 - Security: About → Install stages the checked binary in a new private folder
   with a random name, removed afterwards, instead of
   `<temp>/iec104-workbench-<tag>-<target>`.

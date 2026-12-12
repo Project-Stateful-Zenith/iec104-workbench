@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use iec104::asdu::{self, AddressSizes, Header};
 use iec104::link::State;
 use iec104_tokio::Event;
@@ -15,7 +15,7 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
 
 use crate::commands::{Context, Forms, ProcessKind, SystemKind, Tab};
 use crate::driver::{Driver, Notice, NoticeKind, state_name};
-use crate::points::{Points, quality_text, value_text};
+use crate::points::{MAX_POINTS, Points, quality_text, value_text};
 use crate::settings::Settings;
 use crate::telegram::{Dir, MAX_TELEGRAMS, Telegram, make_room, parse_hex};
 
@@ -437,7 +437,7 @@ impl Session {
                 self.record(Telegram::new(at, Dir::Rx, frame, self.sizes));
             }
             NoticeKind::Event(Event::Asdu { asdu, .. }) => {
-                self.points.apply(&asdu, self.sizes, at);
+                self.apply_points(&asdu, at);
                 make_room(&mut self.received, MAX_RECEIVED);
                 self.received.push(asdu);
             }
@@ -468,6 +468,20 @@ impl Session {
             NoticeKind::Error(e) => self.log.line(Level::Warn, &e),
             NoticeKind::Log(line) => self.log.line(Level::Info, &line),
             _ => {}
+        }
+    }
+
+    fn apply_points(&mut self, asdu: &[u8], at: DateTime<Local>) {
+        let ignored_before = self.points.ignored_at_new_addresses;
+        self.points.apply(asdu, self.sizes, at);
+        if ignored_before == 0 && self.points.ignored_at_new_addresses > 0 {
+            self.log.line(
+                Level::Warn,
+                &format!(
+                    "the point table is full at {MAX_POINTS} points: values for further \
+                     addresses are ignored and point() returns () for them"
+                ),
+            );
         }
     }
 
@@ -552,6 +566,50 @@ mod tests {
         assert!(
             error.contains("wait_for(45, 7): nothing within 200 ms"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn logs_once_when_the_point_table_is_full() {
+        use crate::points::tests::single_points;
+
+        let path = std::env::temp_dir().join(format!(
+            "iec104-workbench-full-table-{}.log",
+            std::process::id()
+        ));
+        let (sender, notices) = mpsc::channel();
+        let mut session = Session {
+            settings: Settings::default(),
+            sizes: AddressSizes::CONVENTIONAL,
+            driver: None,
+            sender,
+            notices,
+            state: None,
+            connected: false,
+            failed: None,
+            received: Vec::new(),
+            points: Points::default(),
+            telegrams: Vec::new(),
+            log: Log {
+                level: Level::Warn,
+                file: Some(File::create(&path).unwrap()),
+            },
+        };
+        for first_ioa in (0..790).map(|i| 1 + i * 127) {
+            session.handle(Notice::now(NoticeKind::Event(Event::Asdu {
+                conn: 0,
+                asdu: single_points(1, first_ioa, 127),
+            })));
+        }
+        drop(session);
+        let logged = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            logged
+                .matches("the point table is full at 100000 points")
+                .count(),
+            1,
+            "{logged}"
         );
     }
 
