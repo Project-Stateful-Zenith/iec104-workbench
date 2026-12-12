@@ -6,6 +6,17 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: dependencies updated past their published advisories: tokio
+  1.54.2 (RUSTSEC-2026-0384), serde_json 1.0.157 (RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, RUSTSEC-2026-0659), url 2.5.9 (RUSTSEC-2026-0592),
+  cookie 0.18.4 (RUSTSEC-2026-0594) and rustix 1.1.6 (RUSTSEC-2026-0486).
+  The yanked serde 1.0.229, pin-project-lite 0.2.17, owned_ttf_parser 0.25.1
+  and clipboard-win 5.4.1 are replaced too, with ab_glyph 0.2.33 to build on
+  the new owned_ttf_parser. chrono and ttf-parser remain marked unmaintained
+  (RUSTSEC-2026-0543, RUSTSEC-2026-0192); no fixed release exists for either.
+
 ## [1.1.1] - 2026-11-14
 
 ### Changed
