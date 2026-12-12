@@ -7,6 +7,8 @@ use std::time::Duration;
 use egui::Ui;
 use serde::Deserialize;
 
+use crate::signature;
+
 const LATEST: &str =
     "https://api.github.com/repos/Project-Stateful-Zenith/iec104-workbench/releases/latest";
 
@@ -160,9 +162,10 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Downloads this platform's binary of `release`, checks it against the
-/// release's `SHA256SUMS` and puts it in place of the running one, which
-/// keeps running until the user restarts. Returns the installed tag.
+/// Downloads this platform's binary of `release`, checks that the release's
+/// `SHA256SUMS` carries the release key's signature and that the binary
+/// matches it, and puts it in place of the running one, which keeps running
+/// until the user restarts. Returns the installed tag.
 fn install_release(release: &Release) -> Result<String, String> {
     let target = TARGET.ok_or("no release binary is built for this platform")?;
     let name = format!(
@@ -178,8 +181,14 @@ fn install_release(release: &Release) -> Result<String, String> {
             .map(|a| a.browser_download_url.clone())
             .ok_or_else(|| format!("the release has no {file}"))
     };
-    let sums = String::from_utf8(download(&url("SHA256SUMS")?, 64 * 1024)?)
-        .map_err(|_| "SHA256SUMS is not text")?;
+    let signature_url = url(SIGNATURE).map_err(|_| {
+        format!("the release has no {SIGNATURE}, so it cannot be checked; nothing was replaced")
+    })?;
+    let sums = download(&url("SHA256SUMS")?, 64 * 1024)?;
+    let signature = String::from_utf8(download(&signature_url, 8 * 1024)?)
+        .map_err(|_| format!("{SIGNATURE} is not text"))?;
+    check_signature(&sums, &signature)?;
+    let sums = String::from_utf8(sums).map_err(|_| "SHA256SUMS is not text")?;
     let expected =
         sum_for(&sums, &name).ok_or_else(|| format!("SHA256SUMS has no line for {name}"))?;
     let binary = download(&url(&name)?, 256 * 1024 * 1024)?;
@@ -192,6 +201,20 @@ fn install_release(release: &Release) -> Result<String, String> {
     self_replace::self_replace(&staged)
         .map_err(|e| format!("replacing the running binary: {e}"))?;
     Ok(release.tag_name.clone())
+}
+
+const SIGNATURE: &str = "SHA256SUMS.sig";
+
+fn check_signature(sums: &[u8], signature: &str) -> Result<(), String> {
+    signature::verify(
+        sums,
+        signature,
+        signature::RELEASE_KEY,
+        signature::NAMESPACE,
+    )
+    .map_err(|e| {
+        format!("SHA256SUMS does not carry the release key's signature ({e}); nothing was replaced")
+    })
 }
 
 fn stage(name: &str, binary: &[u8]) -> Result<(tempfile::TempDir, PathBuf), String> {
@@ -355,6 +378,21 @@ mod tests {
         drop(second_folder);
         assert!(!first.exists());
         assert!(!second.exists());
+    }
+
+    #[test]
+    fn installs_only_sums_signed_with_the_release_key() {
+        let sums = include_bytes!("../testdata/release-signature/SHA256SUMS");
+        let by_another_key = include_str!("../testdata/release-signature/good.sig");
+        assert_eq!(
+            check_signature(sums, by_another_key),
+            Err(
+                "SHA256SUMS does not carry the release key's signature (signed with another \
+                 key); nothing was replaced"
+                    .into()
+            )
+        );
+        assert!(check_signature(sums, "").is_err());
     }
 
     #[test]

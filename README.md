@@ -120,16 +120,30 @@ negative confirmation (COT 7 with the P/N bit set).
 Prebuilt binaries for Windows, macOS (Apple silicon and Intel) and Linux are
 attached to each
 [release](https://github.com/Project-Stateful-Zenith/iec104-workbench/releases),
-as the bare executable, with their SHA-256 sums in `SHA256SUMS`. Download and
-run; there is nothing to install. On Linux and macOS, make it executable
-first (`chmod +x iec104-workbench-*`); macOS may also ask you to allow it in
+as the bare executable, with their SHA-256 sums in `SHA256SUMS` and the
+release key's signature of that file in `SHA256SUMS.sig`. Download and run;
+there is nothing to install. On Linux and macOS, make it executable first
+(`chmod +x iec104-workbench-*`); macOS may also ask you to allow it in
 System Settings → Privacy & Security, as the binary is not signed.
 
+To check a download yourself, with OpenSSH 8.1 or later:
+
+```sh
+echo 'iec104-workbench-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP+ISffA65FDraUz9SoLB4izAR/GwuNESx607fQMnU7q' > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I iec104-workbench-release \
+    -n iec104-workbench-release -s SHA256SUMS.sig < SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+The release key's fingerprint is
+`SHA256:rQmcqkV2EeuWlmYSbln204Ti+pr/p51qVezdFLJESvs`.
+
 About → Check for updates asks GitHub for the latest release and links to
-it when it is newer. Install then downloads this platform's binary, checks it
-against the release's `SHA256SUMS` and puts it in place of the running one;
-restart to use it. The workbench makes no other connection of its own and
-never checks or installs by itself.
+it when it is newer. Install then downloads this platform's binary, checks
+that the release's `SHA256SUMS` carries the release key's signature and that
+the binary matches it, and puts it in place of the running one; restart to
+use it. A release without a valid signature is not installed. The workbench
+makes no other connection of its own and never checks or installs by itself.
 
 A recording (Telegrams → Save recording) holds one telegram per line: Unix
 time in milliseconds, `TX` or `RX`, the APDU in hex. A `# sizes` line gives
