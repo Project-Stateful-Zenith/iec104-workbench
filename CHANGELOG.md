@@ -8,6 +8,16 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Security: About → Install refuses a release unless its `SHA256SUMS` carries
+  a signature by the release key built into the workbench, in
+  `SHA256SUMS.sig` (an OpenSSH signature, namespace
+  `iec104-workbench-release`, key fingerprint
+  `SHA256:rQmcqkV2EeuWlmYSbln204Ti+pr/p51qVezdFLJESvs`). Until now the
+  checksums came from the same release as the binary, so whoever could change
+  the release's files could have a binary installed. Releases are signed after
+  the Release workflow, outside GitHub; the README shows how to check one by
+  hand. Workbench 1.1.1 and earlier do not check the signature.
+
 - Security: the Release workflow builds with a read-only token, and only a
   separate publish job may write the release: it takes the binaries the build
   jobs produced, computes `SHA256SUMS` from them and creates the release with

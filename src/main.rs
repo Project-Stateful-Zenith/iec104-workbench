@@ -8,6 +8,7 @@ mod link;
 mod points;
 mod script;
 mod settings;
+mod signature;
 mod simulator;
 mod telegram;
 mod update;
