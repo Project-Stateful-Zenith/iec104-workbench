@@ -1,4 +1,6 @@
 use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -186,12 +188,30 @@ fn install_release(release: &Release) -> Result<String, String> {
             "{name} does not match its SHA-256 in SHA256SUMS; nothing was replaced"
         ));
     }
-    let path = std::env::temp_dir().join(&name);
-    std::fs::write(&path, &binary).map_err(|e| format!("{}: {e}", path.display()))?;
-    let replaced =
-        self_replace::self_replace(&path).map_err(|e| format!("replacing the running binary: {e}"));
-    let _ = std::fs::remove_file(&path);
-    replaced.map(|()| release.tag_name.clone())
+    let (_folder, staged) = stage(&name, &binary)?;
+    self_replace::self_replace(&staged)
+        .map_err(|e| format!("replacing the running binary: {e}"))?;
+    Ok(release.tag_name.clone())
+}
+
+fn stage(name: &str, binary: &[u8]) -> Result<(tempfile::TempDir, PathBuf), String> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("iec104-workbench-update-");
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let folder = builder
+        .tempdir()
+        .map_err(|e| format!("staging the download: {e}"))?;
+    let staged = folder.path().join(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+        .open(&staged)
+        .and_then(|mut file| file.write_all(binary))
+        .map_err(|e| format!("{}: {e}", staged.display()))?;
+    Ok((folder, staged))
 }
 
 /// The hash `sha256sum` wrote for `name`.
@@ -294,6 +314,47 @@ mod tests {
         );
         assert_eq!(sum("iec104-workbench-v1.0.0-x86_64-unknown-linux"), None);
         assert_eq!(sum("iec104-workbench"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_ignores_a_link_planted_at_the_release_name_and_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let name = format!("iec104-workbench-staging-test-{}", std::process::id());
+        let planted = std::env::temp_dir().join(&name);
+        let victim = std::env::temp_dir().join(format!("{name}-victim"));
+        std::fs::write(&victim, b"keep").unwrap();
+        let _ = std::fs::remove_file(&planted);
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+        let staged = stage(&name, b"new binary");
+        let victim_after = std::fs::read(&victim).unwrap();
+        let _ = std::fs::remove_file(&planted);
+        let _ = std::fs::remove_file(&victim);
+        let (folder, staged) = staged.unwrap();
+        assert_eq!(victim_after, b"keep");
+        assert_ne!(staged, planted);
+        assert_eq!(std::fs::read(&staged).unwrap(), b"new binary");
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&staged), 0o600);
+        assert_eq!(mode(folder.path()), 0o700);
+    }
+
+    #[test]
+    fn stages_each_download_in_a_new_folder_that_is_removed_after_use() {
+        let name = "iec104-workbench-staging-twice";
+        let (first_folder, first) = stage(name, b"one").unwrap();
+        let (second_folder, second) = stage(name, b"two").unwrap();
+        assert_ne!(first, second);
+        let copied = second_folder.path().join("copied");
+        std::fs::copy(&second, &copied).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&copied).unwrap(), b"two");
+        drop(first_folder);
+        drop(second_folder);
+        assert!(!first.exists());
+        assert!(!second.exists());
     }
 
     #[test]

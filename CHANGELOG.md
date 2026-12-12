@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Security: About → Install stages the checked binary in a new private folder
+  with a random name, removed afterwards, instead of
+  `<temp>/iec104-workbench-<tag>-<target>`.
+  Another local user who created that path first, as a file or a link, could
+  swap the binary between the SHA-256 check and the replacement, or have the
+  download written over another file of the user's that they chose.
+
 ## [1.1.1] - 2026-11-14
 
 ### Changed
