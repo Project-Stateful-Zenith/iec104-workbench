@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use iec104::asdu::AddressSizes;
@@ -127,10 +127,17 @@ impl Default for Settings {
             echo: true,
             select_before_execute: false,
             accept_uploads: false,
-            upload_folder: std::env::temp_dir().display().to_string(),
+            upload_folder: default_upload_folder().display().to_string(),
             scales: Vec::new(),
         }
     }
+}
+
+fn default_upload_folder() -> PathBuf {
+    eframe::storage_dir("iec104-workbench").map_or_else(
+        || std::env::temp_dir().join("iec104-workbench-uploads"),
+        |dir| dir.join("uploads"),
+    )
 }
 
 /// Common address sizes: name and (COT, CA, IOA) octets.
@@ -362,6 +369,17 @@ pub mod tests {
         );
         let text = toml::to_string_pretty(&settings).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), settings);
+    }
+
+    #[test]
+    fn uploads_default_to_a_folder_of_the_workbench_not_the_shared_temp_directory() {
+        let folder = PathBuf::from(Settings::default().upload_folder);
+        assert_ne!(folder, std::env::temp_dir());
+        assert_eq!(folder.file_name().unwrap(), "uploads");
+        assert_eq!(
+            folder.parent(),
+            eframe::storage_dir("iec104-workbench").as_deref()
+        );
     }
 
     #[test]
