@@ -1277,13 +1277,13 @@ dependencies = [
 
 [[package]]
 name = "iec104"
-version = "0.37.0"
-source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.37.0#08c2a465d13ce834a2734e445cbd350ac00b2211"
+version = "0.38.0"
+source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.38.0#b5020ef8ec828362562c94ba5960802dfae6b13c"
 
 [[package]]
 name = "iec104-tls"
-version = "0.37.0"
-source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.37.0#08c2a465d13ce834a2734e445cbd350ac00b2211"
+version = "0.38.0"
+source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.38.0#b5020ef8ec828362562c94ba5960802dfae6b13c"
 dependencies = [
  "iec104-tokio",
  "rustls",
@@ -1293,8 +1293,8 @@ dependencies = [
 
 [[package]]
 name = "iec104-tokio"
-version = "0.37.0"
-source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.37.0#08c2a465d13ce834a2734e445cbd350ac00b2211"
+version = "0.38.0"
+source = "git+https://github.com/Project-Stateful-Zenith/zenith-iec104?tag=v0.38.0#b5020ef8ec828362562c94ba5960802dfae6b13c"
 dependencies = [
  "iec104",
  "tokio",
