@@ -67,7 +67,8 @@ What it covers:
   open it again; export the shown telegrams as text or JSON.
 - **Points**: value, quality (IV NT SB BL OV), time tag, cause and update
   count per CA and object address; a time chart of the points ticked;
-  export to CSV.
+  export to CSV. The table keeps at most 100,000 points; values for
+  further addresses are counted, and the view says so until Clear.
 - **Send**: single, double and regulating step commands, set points
   (normalized, scaled, float) and bitstrings, select or execute or both in
   one click, QU by name, with or without CP56 time tag; interrogation,
@@ -77,8 +78,9 @@ What it covers:
   test bit; raw ASDU octets in hex with a live decode.
 - **Files**: call the station's directory, list its files and download
   one, from the list or by address and name, with every section's and the
-  file's checksum checked; upload a file to the station in the control
-  direction.
+  file's checksum checked and a download stopped when the station sends more
+  than the file or a section was said to hold; upload a file to the station
+  in the control direction.
 - **Simulator**: switch the mode to Simulator and the workbench listens as
   a controlled station, over TCP or mutual TLS. It answers interrogation,
   counter interrogation, read, clock synchronisation and test commands from
@@ -124,7 +126,8 @@ as the bare executable, with their SHA-256 sums in `SHA256SUMS` and the
 release key's signature of that file in `SHA256SUMS.sig`. Download and run;
 there is nothing to install. On Linux and macOS, make it executable first
 (`chmod +x iec104-workbench-*`); macOS may also ask you to allow it in
-System Settings → Privacy & Security, as the binary is not signed.
+System Settings → Privacy & Security, as the binary is not signed by
+Apple.
 
 To check a download yourself, with OpenSSH 8.1 or later:
 
@@ -173,14 +176,20 @@ ask: profiles, recordings, exports and downloaded files go where you pick
 in the save dialog, and `run` writes only the `--log` and `--record` files
 you name. In simulator mode with Accept uploads on, files a client uploads
 are saved to the upload folder, by default `uploads` next to `app.ron`
-(created readable by you only). Settings saved by 1.1.1 or earlier keep
+(created readable by you only), or `iec104-workbench-uploads` in the
+system temp directory when the system names no data directory for
+`app.ron`. Settings saved by 1.1.1 or earlier keep
 the folder they had, the system temp directory unless you changed it;
 change it in the simulator view. A file is saved as
-`upload-<IOA>-<name>.bin`, or `upload-<IOA>-<name>-2.bin` and so on when
-that name is taken; an existing file is never overwritten. The simulator
+`upload-<IOA>-<name>.bin`, or `upload-<IOA>-<name>-2.bin` and so on up to
+`-1000` when that name is taken; an existing file is never overwritten, and
+a further upload with that address and name is refused. The simulator
 refuses an upload longer than 16,777,215 octets (the most a file length
 can declare) and further uploads once 256 MiB were saved since Start,
-each upload counting as at least 4 KiB, so at most 65,536 files.
+each upload counting as at least 4 KiB, so at most 65,536 files. While an
+upload arrives it is held in memory: at most four at once, each ended as
+soon as the client sends more than its file ready or section ready
+declared.
 
 ## Scripted tests
 

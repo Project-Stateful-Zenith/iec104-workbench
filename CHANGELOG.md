@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Changed
 
 - Security: About → Install refuses a release unless its `SHA256SUMS` carries
@@ -56,12 +58,15 @@ follow [Semantic Versioning](https://semver.org/).
 - Security: the simulator saves uploads to a new file, readable by the user
   only, and never through an existing file or link at that name: a second
   upload with the same address and name is saved as `upload-<IOA>-<name>-2.bin`
-  instead of overwriting the first. Another local user could plant a link at
+  instead of overwriting the first, up to `-1000`; a further upload with that
+  address and name is refused. Another local user could plant a link at
   `upload-<IOA>-<name>.bin` in the shared temp directory and have an upload
   written over a file of the user's.
 - Security: the simulator's upload folder defaults to `uploads` next to
   `app.ron` instead of the shared temp directory. Settings saved earlier keep
-  their folder; uploads there are written as above.
+  their folder; uploads there are written as above. Where the system names
+  no data directory for `app.ron`, the default is still
+  `iec104-workbench-uploads` in the temp directory.
 - Security: the simulator refuses an upload longer than 16,777,215 octets and
   stops saving uploads once 256 MiB were saved since Start, each upload
   counting as at least 4 KiB, so one run saves at most 65,536 files. A failed
@@ -291,7 +296,8 @@ The first release.
 - TOML profiles; the last settings are remembered.
 - Prebuilt binaries for Windows, macOS and Linux.
 
-[Unreleased]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Project-Stateful-Zenith/iec104-workbench/compare/v0.6.0...v1.0.0

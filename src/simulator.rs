@@ -1169,6 +1169,10 @@ mod tests {
             "the simulator saved an upload past its declared length: {}",
             outcome.status
         );
+        assert_eq!(
+            outcome.status,
+            "upload failed: the station rejected the file (AFQ error 0)"
+        );
         assert!(!outcome.logged.iter().any(
             |n| matches!(&n.kind, NoticeKind::Log(line) if line.starts_with("upload IOA 40000"))
         ));
