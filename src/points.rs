@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -25,10 +26,13 @@ pub struct Row {
 /// The most samples kept per charted point.
 pub const MAX_SAMPLES: usize = 10_000;
 
+pub const MAX_POINTS: usize = 100_000;
+
 /// Keyed by (common address, object address).
 #[derive(Default)]
 pub struct Points {
     pub rows: BTreeMap<(u16, u32), Row>,
+    pub ignored_at_new_addresses: u64,
 }
 
 impl Points {
@@ -38,10 +42,14 @@ impl Points {
         };
         let header = decoded.header;
         for point in decoded.objects.points() {
-            let row = self
-                .rows
-                .entry((header.common_address, point.ioa))
-                .or_insert_with(|| Row {
+            let full = self.rows.len() >= MAX_POINTS;
+            let row = match self.rows.entry((header.common_address, point.ioa)) {
+                Entry::Occupied(row) => row.into_mut(),
+                Entry::Vacant(_) if full => {
+                    self.ignored_at_new_addresses = self.ignored_at_new_addresses.saturating_add(1);
+                    continue;
+                }
+                Entry::Vacant(row) => row.insert(Row {
                     type_name: "",
                     value: String::new(),
                     number: None,
@@ -51,7 +59,8 @@ impl Points {
                     updates: 0,
                     received: at,
                     history: None,
-                });
+                }),
+            };
             row.type_name = header.type_id.name();
             row.value = value_text(&point.value);
             row.number = numeric(&point.value);
@@ -239,7 +248,7 @@ pub fn time_text(time: TimeTag) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -256,6 +265,39 @@ mod tests {
         assert_eq!(row.value, "2");
         assert_eq!(row.updates, 2);
         assert_eq!(row.cause, "spont");
+    }
+
+    pub fn single_points(common_address: u16, first_ioa: u32, count: u8) -> Vec<u8> {
+        let mut asdu = vec![0x01, 0x80 | count, 0x03, 0x00];
+        asdu.extend_from_slice(&common_address.to_le_bytes());
+        asdu.extend_from_slice(&first_ioa.to_le_bytes()[..3]);
+        asdu.extend(std::iter::repeat_n(0x01, usize::from(count)));
+        asdu
+    }
+
+    #[test]
+    fn stops_adding_points_at_the_limit_and_keeps_updating_known_ones() {
+        let mut points = Points::default();
+        let at = Local::now();
+        for first_ioa in (0..788).map(|i| 1 + i * 127) {
+            points.apply(
+                &single_points(1, first_ioa, 127),
+                AddressSizes::CONVENTIONAL,
+                at,
+            );
+        }
+        assert_eq!(points.rows.len(), MAX_POINTS);
+        let before = points.ignored_at_new_addresses;
+        points.apply(&single_points(2, 1, 127), AddressSizes::CONVENTIONAL, at);
+        assert_eq!(points.rows.len(), MAX_POINTS);
+        assert_eq!(points.ignored_at_new_addresses, before + 127);
+        let mut known = single_points(1, 1, 1);
+        known[9] = 0x00;
+        points.apply(&known, AddressSizes::CONVENTIONAL, at);
+        let row = &points.rows[&(1, 1)];
+        assert_eq!(row.value, "OFF");
+        assert_eq!(row.updates, 2);
+        assert_eq!(points.rows.len(), MAX_POINTS);
     }
 
     #[test]
