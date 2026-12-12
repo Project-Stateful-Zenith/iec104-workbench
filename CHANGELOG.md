@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Security: the Release workflow builds with a read-only token, and only a
+  separate publish job may write the release: it takes the binaries the build
+  jobs produced, computes `SHA256SUMS` from them and creates the release with
+  all of them at once. Before, every build job held a write token alongside
+  third-party actions and dependency build scripts, and `SHA256SUMS` hashed
+  whatever binaries the release held by then. Actions are pinned to commit
+  SHAs, checkout keeps no credentials, and `softprops/action-gh-release` is
+  replaced by `gh`. A release now appears only when all four builds pass and
+  exactly the four expected binaries arrived. Push the tag without creating
+  its release first: the publish job refuses to change an existing release.
+
 ### Fixed
 
 - Security: dependencies updated past their published advisories: tokio

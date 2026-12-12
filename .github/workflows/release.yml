@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -27,9 +27,12 @@ jobs:
             ext: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
           targets: ${{ matrix.target }}
       - name: Static C runtime on Windows
         if: runner.os == 'Windows'
@@ -39,19 +42,34 @@ jobs:
       - name: Name the binary
         shell: bash
         run: cp "target/${{ matrix.target }}/release/iec104-workbench${{ matrix.ext }}" "iec104-workbench-${GITHUB_REF_NAME}-${{ matrix.target }}${{ matrix.ext }}"
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          files: iec104-workbench-v*
+          name: ${{ matrix.target }}
+          path: iec104-workbench-v*
+          if-no-files-found: error
+          overwrite: true
 
-  checksums:
+  publish:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: SHA256SUMS of every binary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: binaries
+          merge-multiple: true
+      - name: SHA256SUMS of the built binaries
+        working-directory: binaries
+        run: |
+          diff <(printf 'iec104-workbench-%s-%s\n' \
+            "$GITHUB_REF_NAME" aarch64-apple-darwin \
+            "$GITHUB_REF_NAME" x86_64-apple-darwin \
+            "$GITHUB_REF_NAME" x86_64-pc-windows-msvc.exe \
+            "$GITHUB_REF_NAME" x86_64-unknown-linux-gnu) <(ls -1)
+          sha256sum iec104-workbench-v* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release with the binaries and SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern 'iec104-workbench-v*' --dir binaries
-          (cd binaries && sha256sum iec104-workbench-v* > ../SHA256SUMS)
-          cat SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY"
+        run: gh release create "$GITHUB_REF_NAME" binaries/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "" --verify-tag
