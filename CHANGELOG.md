@@ -16,6 +16,12 @@ follow [Semantic Versioning](https://semver.org/).
   and clipboard-win 5.4.1 are replaced too, with ab_glyph 0.2.33 to build on
   the new owned_ttf_parser. chrono and ttf-parser remain marked unmaintained
   (RUSTSEC-2026-0543, RUSTSEC-2026-0192); no fixed release exists for either.
+- Security: the Points table keeps at most 100,000 points. A station sending
+  values for ever new addresses grew it without limit until the workbench ran
+  out of memory. Values for known points still update; values for further
+  addresses are counted and the Points view says so until Points → Clear.
+  A `run` script logs one warning when the table is full, and `point()`
+  returns `()` for the addresses left out.
 
 ## [1.1.1] - 2026-11-14
 
