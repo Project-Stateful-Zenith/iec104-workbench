@@ -2,7 +2,7 @@
 name = "iec104-workbench"
 version = "1.2.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.101"
 description = "Cross-platform IEC 60870-5-104 test client with a GUI"
 license = "Apache-2.0"
 repository = "https://github.com/Project-Stateful-Zenith/iec104-workbench"

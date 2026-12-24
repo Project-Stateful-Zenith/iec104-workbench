@@ -242,7 +242,7 @@ cargo test
 ./target/release/iec104-workbench
 ```
 
-Rust 1.88 or newer. The tests include an end-to-end run against
+Rust 1.101 or newer. The tests include an end-to-end run against
 zenith-iec104's own server; no hardware is needed.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
