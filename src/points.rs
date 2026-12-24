@@ -64,8 +64,8 @@ impl Points {
             row.type_name = header.type_id.name();
             row.value = value_text(&point.value);
             row.number = numeric(&point.value);
-            row.quality = point.quality.map(quality_text).unwrap_or_default();
-            row.time = point.time.map(time_text).unwrap_or_default();
+            row.quality = point.quality.map_or_default(quality_text);
+            row.time = point.time.map_or_default(time_text);
             row.cause = cause_name(header.cause);
             row.updates = row.updates.saturating_add(1);
             row.received = at;
@@ -135,7 +135,7 @@ impl Scale {
     pub fn apply(&self, raw: f64) -> Option<f64> {
         match self.op {
             Op::Multiply => Some(raw * self.factor),
-            Op::Divide => (self.factor != 0.0).then(|| raw / self.factor),
+            Op::Divide => (self.factor != 0.0).then_some(raw / self.factor),
             Op::Add => Some(raw + self.factor),
             Op::Subtract => Some(raw - self.factor),
         }

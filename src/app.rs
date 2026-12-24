@@ -1227,11 +1227,7 @@ impl App {
                         ui.monospace(cause.unwrap_or_default());
                     });
                     row.col(|ui| {
-                        ui.monospace(
-                            t.header
-                                .map(|h| h.common_address.to_string())
-                                .unwrap_or_default(),
-                        );
+                        ui.monospace(t.header.map_or_default(|h| h.common_address.to_string()));
                     });
                     row.col(|ui| {
                         ui.add(egui::Label::new(RichText::new(&t.summary).monospace()).truncate());

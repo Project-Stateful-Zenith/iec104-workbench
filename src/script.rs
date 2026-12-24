@@ -508,7 +508,7 @@ fn asdu_map(asdu: &[u8], sizes: AddressSizes) -> Result<Map, Fail> {
             object.insert("value".into(), value_text(&p.value).into());
             object.insert(
                 "quality".into(),
-                p.quality.map(quality_text).unwrap_or_default().into(),
+                p.quality.map_or_default(quality_text).into(),
             );
             object.into()
         })

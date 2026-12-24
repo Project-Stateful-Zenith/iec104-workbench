@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Building from source needs Rust 1.101 or newer (was 1.88).
+
 ## [1.2.0] - 2026-12-12
 
 ### Changed
